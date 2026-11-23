@@ -82,12 +82,17 @@ final class TaackEditorService implements WebAttributes {
         String fnPath = '/' + fileName.split('/')[1]
         if (path) {
             GrailsWebRequest webUtils = WebUtils.retrieveGrailsWebRequest()
+            Path diagramDir = new File(Asciidoc.pathAsciidocGenerated).canonicalFile.toPath()
+            File diagram = new File(diagramDir.toFile(), path ?: '').canonicalFile
+            if (!diagram.toPath().startsWith(diagramDir)) {
+                throw new SecurityException("Invalid Path: " + path)
+            }
+
             if (path.startsWith('/diag-')) {
-                File f = new File(Asciidoc.pathAsciidocGenerated + '/' + path)
-                if (f.exists()) {
+                if (diagram.exists()) {
                     webUtils.currentResponse.setContentType('image/svg+xml')
                     webUtils.currentResponse.setHeader('Content-disposition', "attachment;filename=${URLEncoder.encode(path, 'UTF-8')}")
-                    webUtils.currentResponse.outputStream << f.bytes
+                    webUtils.currentResponse.outputStream << diagram.bytes
                 }
             } else {
                 ImageExtension imageExtension = path.substring(path.lastIndexOf('.') + 1) as ImageExtension
