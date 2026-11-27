@@ -689,6 +689,15 @@ body > nav .navbar-nav a.nav-link {
     color: var(--taack-navbar-color);
 }
 
+nav.taackBlockHeader .navbar-nav {
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+nav.taackBlockHeader .navbar-nav + .navbar-nav {
+    flex-shrink: 0;
+}
+
 .dropdown-item {
     padding: 10px 16px;
 }
