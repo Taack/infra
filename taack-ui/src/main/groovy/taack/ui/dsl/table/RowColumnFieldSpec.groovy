@@ -1,17 +1,18 @@
 package taack.ui.dsl.table
 
-import grails.util.Holders
+
 import groovy.transform.CompileStatic
 import org.codehaus.groovy.runtime.MethodClosure
 import org.springframework.context.i18n.LocaleContextHolder
 import taack.ast.type.FieldInfo
 import taack.ast.type.GetMethodReturn
-import taack.render.TaackUiEnablerService
 import taack.ui.IEnumOptions
+import taack.ui.ITaackUiEnabler
 import taack.ui.dsl.branching.BranchingSpec
 import taack.ui.dsl.common.ActionIcon
 import taack.ui.dsl.common.Style
 import taack.ui.dsl.helper.Utils
+import taack.ui.dump.Parameter
 
 import java.text.DateFormat
 import java.text.NumberFormat
@@ -22,7 +23,7 @@ import java.text.NumberFormat
 class RowColumnFieldSpec implements BranchingSpec {
     final IUiTableVisitor tableVisitor
 
-    TaackUiEnablerService taackUiEnablerService = Holders.grailsApplication.mainContext.getBean('taackUiEnablerService') as TaackUiEnablerService
+    ITaackUiEnabler taackUiEnabler = Parameter.taackUiEnabler
 
     RowColumnFieldSpec(IUiTableVisitor tableVisitor) {
         this.tableVisitor = tableVisitor
@@ -89,7 +90,7 @@ class RowColumnFieldSpec implements BranchingSpec {
     }
 
     void rowAction(final String i18n = null, final ActionIcon icon, final Style style = null, final MethodClosure action, final Long id, final Map params) {
-        if (taackUiEnablerService.hasAccess(action, id, params)) {
+        if (taackUiEnabler.hasAccess(action, id, params)) {
             Map<String, Serializable> p = params ?: [:]
             p.put('id', id)
             tableVisitor.visitRowAction(i18n, icon, style, Utils.getControllerName(action), action.method, null, p, true)
@@ -105,7 +106,7 @@ class RowColumnFieldSpec implements BranchingSpec {
     }
 
     void rowAction(final String linkText, final MethodClosure action, final Long id, final Map params, boolean isAjax = true) {
-        if (linkText && taackUiEnablerService.hasAccess(action, id, params)) {
+        if (linkText && taackUiEnabler.hasAccess(action, id, params)) {
             Map<String, Serializable> p = params ?: [:]
             p.put('id', id)
             tableVisitor.visitRowAction(linkText, Utils.getControllerName(action), action.method, null, p, isAjax)
