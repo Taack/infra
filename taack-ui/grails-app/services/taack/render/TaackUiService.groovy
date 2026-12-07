@@ -1,11 +1,8 @@
 package taack.render
 
-
 import grails.artefact.controller.support.ResponseRenderer
 import grails.compiler.GrailsCompileStatic
 import grails.gsp.PageRenderer
-import grails.plugin.springsecurity.SpringSecurityService
-import grails.plugin.springsecurity.SpringSecurityUtils
 import grails.util.Pair
 import grails.validation.Validateable
 import grails.web.api.ServletAttributes
@@ -34,7 +31,6 @@ import taack.ui.dump.html.theme.ThemeLook
 import taack.ui.dump.html.theme.ThemeMode
 import taack.ui.dump.html.theme.ThemeSelector
 import taack.ui.dump.html.theme.ThemeSize
-import taack.user.TaackUser
 
 /**
  * Service responsible for rendering a <i>web page</i> or producing <i>ajax parts</i> of a web page.
@@ -67,7 +63,6 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
     private final int bufferSize = 65_536
 
     ThemeService themeService
-    SpringSecurityService springSecurityService
     TaackSaveService taackSaveService
 
     @Autowired
@@ -163,14 +158,6 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
             return
         }
         htmlBlock.getOutput(new BufferedOutputStream(webRequest.response.outputStream))
-    }
-
-    private TaackUser getCurrentUser() {
-        try {
-            return springSecurityService.currentUser as TaackUser
-        } catch (ignored) {
-            return null
-        }
     }
 
     /**
@@ -566,8 +553,7 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
 
     private void noTemplate(String lang, ThemeMode themeMode, ThemeMode themeAuto, ThemeLook themeLook, RawHtmlBlockDump htmlBlock, RawHtmlBlockDump menuBlock, String... paramsToKeep) {
 
-//        AssetResourceLocator assets = assetResourceLocator as AssetResourceLocator
-
+        webRequest.response.setHeader("Content-Type", "text/html; charset=UTF-8")
         BufferedOutputStream bout = new BufferedOutputStream(webRequest.response.outputStream, bufferSize)
 
         String lookAttribute = themeLook.themeAttribute ? " data-taack-theme=${themeLook.themeAttribute}" : ''
@@ -638,16 +624,14 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
 """
         boolean hasMenu = false
         if (TaackUiConfiguration.hasMenuLogin) {
-            TaackUser currentUser = getCurrentUser()
-            if (currentUser) {
-                hasMenu = true
-                String switchedUsername = SpringSecurityUtils.getSwitchedUserOriginalUsername()
-                if (switchedUsername)
+            String username = request.remoteUser
+            if (username) {
+                if (request.isUserInRole("ROLE_PREVIOUS_ADMINISTRATOR"))
                     bout << """\
                     <li class="nav-item dropdown">
                         <form action='${request.contextPath}/logout/impersonate' method='POST'>
                             <input type='submit'
-                                   value="Resume as ${switchedUsername}"/>
+                                   value="Resume"/>
                         </form>
                     </li>
                 """
@@ -656,7 +640,7 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
                     <li class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle" id="navbarUser" role="button"
                            data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-                            ${currentUser.username}
+                            ${username}
                         </a>
 
                         <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="navbarUser" style="text-align: center;">
@@ -685,7 +669,7 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
                                 <a class="nav-link" ajaxaction="/theme?isAjax=true">${tr('theme.label')}</a>
                             </li>
                             <li class="nav-item dropdown">
-                                <a class="nav-link" href="/login">Login</a>
+                                <a class="nav-link" href="/taackLogin">Login</a>
                             </li>
 
                         </ul>
