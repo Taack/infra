@@ -27,7 +27,7 @@ class TaackUiEnablerInterceptor implements Interceptor {
             try {
                 taackUiEnablerService.checkAccess()
             } catch (e) {
-                log.error "Access Denied: $c $a ${e.message}, ${SecurityContextHolder.getContext().getAuthentication().name}, $params"
+                log.error "Access Denied: $c $a ${e.message}, ${SecurityContextHolder.getContext().getAuthentication()?.name}, $params"
                 e.printStackTrace()
                 return false
             }
