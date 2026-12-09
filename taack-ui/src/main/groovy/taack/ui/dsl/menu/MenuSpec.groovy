@@ -105,7 +105,7 @@ final class MenuSpec {
      * @param action
      * @param params
      */
-    void menuIcon(final ActionIcon icon, final MethodClosure action, Map<String, Object> params) {
+    void menuIcon(final ActionIcon icon, final MethodClosure action, Map<String, ? extends Object> params) {
         if (taackUiEnabler.hasAccess(action, params)) menuVisitor.visitSubMenuIcon(null, icon, Utils.getControllerName(action), action.method.toString(), params, true)
     }
 
