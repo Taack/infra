@@ -162,7 +162,7 @@ class RawHtmlDiagramDump implements IUiDiagramVisitor {
 
     DiagramScene initDiagramScene() {
         if (diagramType?.aValue == DiagramType.ORG_CHART) {
-            return OrgChartDiagramScene.create(diagramBase == UiDiagramSpecifier.DiagramBase.PNG, diagramBase == UiDiagramSpecifier.DiagramBase.SVG, orgChartNodes, diagramOption)
+            return OrgChartDiagramScene.create(diagramBase == UiDiagramSpecifier.DiagramBase.PNG, false, orgChartNodes, diagramOption)
         }
         IDiagramRender render = initDiagramRender()
         switch (diagramType?.aValue) {
