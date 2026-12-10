@@ -378,10 +378,10 @@ final class RawHtmlFormDump implements IUiFormVisitor {
                     new HTMLInput(InputType.HIDDEN, value, qualifiedName + '.id')
             )
         } else if (isListOrSet) {
-            fieldInfo.value.eachWithIndex { Object it, Integer occ ->
+            fieldInfo.value.each { Object it ->
                 if (it instanceof GormEntity)
                     formThemed.addChildren(
-                            new HTMLInput(InputType.HIDDEN, it.ident(), "${qualifiedName}[$occ].id")
+                            new HTMLInput(InputType.HIDDEN, it.ident(), qualifiedName)
                     )
             }
         } else {
