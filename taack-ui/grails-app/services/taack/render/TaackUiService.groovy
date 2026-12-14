@@ -326,12 +326,20 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
      */
     private boolean renderMarkdownIfAsked(UiBlockSpecifier block) {
         if (!webRequest.currentRequest.getAttribute(RENDER_AS_MARKDOWN)) return false
-        RawMarkdownBlockDump markdown = new RawMarkdownBlockDump(new Parameter(LocaleContextHolder.locale, messageSource, Parameter.RenderingTarget.WEB))
-        block.visitBlock(markdown)
         webRequest.response.contentType = 'text/markdown;charset=UTF-8'
-        webRequest.response.outputStream.write(markdown.output.getBytes(StandardCharsets.UTF_8))
+        webRequest.response.outputStream.write(renderMarkdown(block).getBytes(StandardCharsets.UTF_8))
         markRendered()
         true
+    }
+
+    /**
+     * The block as Markdown, for clients that read text, such as AI assistants. Shows become lists of labeled values,
+     * tables become Markdown tables; forms, diagrams and actions are left out.
+     */
+    String renderMarkdown(UiBlockSpecifier block) {
+        RawMarkdownBlockDump markdown = new RawMarkdownBlockDump(new Parameter(LocaleContextHolder.locale, messageSource, Parameter.RenderingTarget.WEB))
+        block.visitBlock(markdown)
+        markdown.output
     }
 
     // The block is written to the response: no view must follow. A browser request does not need it, because writing

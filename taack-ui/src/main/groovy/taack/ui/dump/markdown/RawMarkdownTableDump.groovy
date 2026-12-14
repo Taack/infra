@@ -4,6 +4,7 @@ import groovy.transform.CompileStatic
 import taack.ast.type.FieldInfo
 import taack.ast.type.GetMethodReturn
 import taack.ui.IEnumOptions
+import taack.ui.dsl.common.ActionIcon
 import taack.ui.dsl.common.Style
 import taack.ui.dsl.table.UiTableVisitor
 import taack.ui.dump.Parameter
@@ -16,7 +17,8 @@ import static taack.ui.dump.markdown.RawMarkdownBlockDump.value
 
 /**
  * Writes a table as a Markdown table: the header row first, then one row per table row. The fields of a column
- * share its cell, separated by slashes. Icon actions are left out; text links keep their text.
+ * share its cell, separated by slashes. Text links keep their text; of the icon actions, only the show action is kept,
+ * as the id of the object it shows.
  */
 @CompileStatic
 final class RawMarkdownTableDump extends UiTableVisitor {
@@ -94,6 +96,14 @@ final class RawMarkdownTableDump extends UiTableVisitor {
 
     @Override
     void visitRowAction(String linkText, String controller, String action, Long id, Map<String, ?> params, Boolean isAjax) { add(linkText) }
+
+    // The id of the object a row shows lets the reader ask for that object.
+    @Override
+    void visitRowAction(String i18n, ActionIcon actionIcon, Style style, String controller, String action, Long id, Map<String, ?> params, Boolean isAjax) {
+        // The table DSL passes the id in the params.
+        Object objectId = id ?: params?.get('id')
+        if (objectId && actionIcon?.src == ActionIcon.SHOW.src) add("#${objectId}")
+    }
 
     @Override
     void visitPaginate(Number max, Number count) {
