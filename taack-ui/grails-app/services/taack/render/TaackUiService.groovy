@@ -1,6 +1,8 @@
 package taack.render
 
 
+import java.nio.charset.StandardCharsets
+import taack.ui.dump.markdown.RawMarkdownBlockDump
 import grails.artefact.controller.support.ResponseRenderer
 import grails.compiler.GrailsCompileStatic
 import grails.gsp.PageRenderer
@@ -60,6 +62,12 @@ import taack.user.TaackUser
  */
 @GrailsCompileStatic
 final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAttributes {
+
+    /**
+     * Request attribute that makes {@link #show} write the block as Markdown, for clients that read text, such as AI
+     * assistants. Set it, then include the action (g:include).
+     */
+    static final String RENDER_AS_MARKDOWN = 'taackUiRenderAsMarkdown'
 
     static lazyInit = false
 
@@ -281,12 +289,14 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
      */
     final void show(UiBlockSpecifier block, UiMenuSpecifier menu = null, Validateable validateable) {
         if (!block) return
+        if (renderMarkdownIfAsked(block)) return
         if (menu && !params.containsKey('refresh') && !params.containsKey('targetAjaxBlockId')) params.remove('isAjax')
         if (params.boolean('isAjax')) {
             visit(block, Parameter.validateableToParamsToKeep(validateable) as String[])
         } else {
             visitAndRender(menu, block, Parameter.validateableToParamsToKeep(validateable) as String[])
         }
+        markRendered()
     }
 
     /**
@@ -299,12 +309,43 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
      */
     final void show(UiBlockSpecifier block, UiMenuSpecifier menu = null, String... paramsToKeep) {
         if (!block) return
+        if (renderMarkdownIfAsked(block)) return
         if (menu && !params.containsKey('refresh') && !params.containsKey('targetAjaxBlockId')) params.remove('isAjax')
         if (params.boolean('isAjax')) {
             visit(block, paramsToKeep)
         } else {
             visitAndRender(menu, block, paramsToKeep)
         }
+        markRendered()
+    }
+
+    /**
+     * When the request carries the {@link #RENDER_AS_MARKDOWN} attribute, writes the block as Markdown instead of HTML.
+     *
+     * @return true if the block was written
+     */
+    private boolean renderMarkdownIfAsked(UiBlockSpecifier block) {
+        if (!webRequest.currentRequest.getAttribute(RENDER_AS_MARKDOWN)) return false
+        webRequest.response.contentType = 'text/markdown;charset=UTF-8'
+        webRequest.response.outputStream.write(renderMarkdown(block).getBytes(StandardCharsets.UTF_8))
+        markRendered()
+        true
+    }
+
+    /**
+     * The block as Markdown, for clients that read text, such as AI assistants. Shows become lists of labeled values,
+     * tables become Markdown tables; forms, diagrams and actions are left out.
+     */
+    String renderMarkdown(UiBlockSpecifier block) {
+        RawMarkdownBlockDump markdown = new RawMarkdownBlockDump(new Parameter(LocaleContextHolder.locale, messageSource, Parameter.RenderingTarget.WEB))
+        block.visitBlock(markdown)
+        markdown.output
+    }
+
+    // The block is written to the response: no view must follow. A browser request does not need it, because writing
+    // commits the response, but an included request (g:include) buffers its response without committing it.
+    private void markRendered() {
+        webRequest.renderView = false
     }
 
     /**
