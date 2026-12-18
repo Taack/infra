@@ -404,6 +404,7 @@ class OrgChartDiagramScene extends DiagramScene {
         super.draw(alwaysShowFullInfo, comboTotalCount, comboCurrentCount)
         drawTitle()
 
+        render.renderGroup(['element-type': ElementType.DATA_CONTAINER, 'shape-type': 'org', 'shape-max-width': 0.0])
         BigDecimal x = (render.getDiagramWidth() - forestWidth()) / 2
         BigDecimal y = CHART_MARGIN + titleHeight()
         for (OrgChartNode root : branchRoots()) {
@@ -416,5 +417,6 @@ class OrgChartDiagramScene extends DiagramScene {
             }
             x += boxWidth + HORIZONTAL_GAP
         }
+        render.renderGroupEnd()
     }
 }
