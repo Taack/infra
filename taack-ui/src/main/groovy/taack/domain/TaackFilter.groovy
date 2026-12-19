@@ -298,14 +298,9 @@ final class TaackFilter<T extends GormEntity<T>> {
                         where << ("sc.${filterExpression.fieldName} IS NULL" as String)
                         occ++
                     } else {
-                        if (filterExpression.value instanceof Boolean || filterExpression.value instanceof Number) {
-                            where << ("sc.${filterExpression.fieldName} = ${filterExpression.value}" as String)
-                            occ++
-                        } else if (filterExpression.value) {
-                            where << ("sc.${filterExpression.fieldName} = :${'npfe' + occ}" as String)
-                            namedParams.put('npfe' + occ, filterExpression.value)
-                            occ++
-                        }
+                        where << ("sc.${filterExpression.fieldName} = :${'npfe' + occ}" as String)
+                        namedParams.put('npfe' + occ, filterExpression.value)
+                        occ++
                     }
                     break
                 case Operator.NE:
@@ -313,7 +308,8 @@ final class TaackFilter<T extends GormEntity<T>> {
                         where << ("sc.${filterExpression.fieldName} IS NOT NULL" as String)
                         occ++
                     } else {
-                        where << ("(sc.${filterExpression.fieldName} != '${filterExpression.value.toString()}' OR sc.${filterExpression.fieldName} IS NULL)" as String)
+                        where << ("(sc.${filterExpression.fieldName} != :${'npfe' + occ} OR sc.${filterExpression.fieldName} IS NULL)" as String)
+                        namedParams.put('npfe' + occ, filterExpression.value)
                         occ++
                     }
                     break
@@ -340,7 +336,8 @@ final class TaackFilter<T extends GormEntity<T>> {
                             occ++
                         }
                     } else if (filterExpression.value instanceof Date) {
-                        where << ("sc.${filterExpression.fieldName} <= '${filterExpression.value.toString()}'" as String)
+                        where << ("sc.${filterExpression.fieldName} <= :${'npfe' + occ}" as String)
+                        namedParams.put('npfe' + occ, filterExpression.value)
                         occ++
                     }
                     break
@@ -358,7 +355,8 @@ final class TaackFilter<T extends GormEntity<T>> {
                             occ++
                         }
                     } else if (filterExpression.value instanceof Date) {
-                        where << ("sc.${filterExpression.fieldName} >= '${filterExpression.value.toString()}'" as String)
+                        where << ("sc.${filterExpression.fieldName} >= :${'npfe' + occ}" as String)
+                        namedParams.put('npfe' + occ, filterExpression.value)
                         occ++
                     }
                     break
@@ -601,10 +599,15 @@ final class TaackFilter<T extends GormEntity<T>> {
 
                     if (f && f.type == Date) {
                         def dates = parseDate(entry.value as String)
-                        if (dates.aValue)
-                            where << ("$aliasKey >= '${DateFormat.format(dates.aValue, 'yyyy-MM-dd')}'" as String)
-                        if (dates.bValue)
-                            where << ("$aliasKey < '${DateFormat.format(dates.bValue, 'yyyy-MM-dd')}'" as String)
+                        if (dates.aValue) {
+                            where << ("$aliasKey >= :${'npfe' + occ}" as String)
+                            namedParams.put('npfe' + occ, dates.aValue)
+                        }
+                        if (dates.bValue) {
+                            occ++
+                            where << ("$aliasKey < :${'npfe' + occ}" as String)
+                            namedParams.put('npfe' + occ, dates.bValue)
+                        }
                     } else if (f && (f.type == boolean || f.type == Boolean)) {
                         if (!entry.value.toString().isBlank()) {
                             boolean entryValue = entry.value instanceof String ? entry.value == '1' : entry.value as Boolean
@@ -716,12 +719,9 @@ final class TaackFilter<T extends GormEntity<T>> {
 
         try {
             Integer offset = (theParams['offset'] ?: '0') as Integer
-            if (simpleSort && simpleOrder) {
-                res = (executeQuery(query, namedParams, (max == -1) ? null : max, offset) as List<List>)*.first() as List<T>
-            } else {
-                res = executeQuery(query, namedParams, (max == -1) ? null : max, offset) as List<T>
-            }
+            res = executeQuery(query, namedParams, (max == -1) ? null : max, offset).collect { it.class.isArray() ? it[0] : it } as List<T>
         } catch (e) {
+            res = []
             println "ERROR: $e Filter KO: $query"
             if (Environment.current == Environment.DEVELOPMENT) e.printStackTrace()
         }

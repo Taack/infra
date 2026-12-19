@@ -136,7 +136,7 @@ final class RawHtmlFormDump implements IUiFormVisitor {
         final boolean isFieldDisabled = isDisabled(field)
 
         if (isBoolean) {
-            blockLog.topElement = formThemed.booleanInput(blockLog.topElement, qualifiedName, trI18n, isFieldDisabled, false, field.value as boolean)
+            blockLog.topElement = formThemed.booleanInput(blockLog.topElement, qualifiedName, trI18n, isFieldDisabled, false, field.value as Boolean)
         } else if (eos) {
             blockLog.topElement = formThemed.selects(blockLog.topElement, qualifiedName, trI18n, eos, isListOrSet, isFieldDisabled, isNullable)
         } else if (isEnum || isListOrSet) {
@@ -169,10 +169,6 @@ final class RawHtmlFormDump implements IUiFormVisitor {
                 blockLog.topElement = formThemed.asciidocInput(blockLog.topElement, qualifiedName, trI18n, isFieldDisabled, isNullable, field.value as String)
             } else {
                 String valueString = inputEscape(field.value?.toString())
-                if (field.value instanceof Number) {
-                    numberFormat ?= parameter.nf
-                    valueString = numberFormat.format(field.value)
-                }
                 if (field.fieldConstraint.widget == WidgetKind.PASSWD.name)
                     blockLog.topElement = formThemed.passwdInput(blockLog.topElement, qualifiedName, trI18n, isFieldDisabled, isNullable, valueString)
                 else

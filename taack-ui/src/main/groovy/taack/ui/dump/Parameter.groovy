@@ -1,5 +1,6 @@
 package taack.ui.dump
 
+import grails.util.Holders
 import grails.util.Pair
 import grails.validation.Validateable
 import grails.web.api.WebAttributes
@@ -7,11 +8,15 @@ import groovy.transform.CompileStatic
 import org.codehaus.groovy.runtime.MethodClosure
 import org.grails.datastore.gorm.GormEntity
 import org.grails.plugins.web.taglib.ApplicationTagLib
+import org.owasp.html.PolicyFactory
+import org.owasp.html.Sanitizers
 import org.springframework.context.MessageSource
 import org.springframework.context.i18n.LocaleContextHolder
 import taack.ast.type.FieldInfo
 import taack.ast.type.GetMethodReturn
 import taack.render.ThemeService
+import taack.ui.ITaackUiEnabler
+import taack.ui.TrueTaackUiEnabler
 import taack.ui.dsl.helper.Utils
 
 import java.lang.reflect.ParameterizedType
@@ -66,6 +71,17 @@ final class Parameter implements WebAttributes {
 
     Parameter() {
         this(RenderingTarget.WEB)
+    }
+    static String sanitizeString(String toSanitize) {
+        return sanitizeStringWithAllowing(toSanitize, Sanitizers.LINKS, Sanitizers.IMAGES, Sanitizers.STYLES, Sanitizers.BLOCKS)
+    }
+
+    static String sanitizeStringWithAllowing(String toSanitize, PolicyFactory... allowing) {
+        PolicyFactory pf = Sanitizers.FORMATTING
+        allowing?.each {
+            pf = pf & (it as PolicyFactory)
+        }
+        return pf.sanitize(toSanitize)
     }
 
     Parameter(final Locale lcl = null, MessageSource messageSource = null, RenderingTarget target, String... paramsToKeep) {
@@ -248,4 +264,13 @@ final class Parameter implements WebAttributes {
             [it, vo instanceof Date ? sdf.format(vo) : vo]
         }
     }
+
+    private static ITaackUiEnabler instantiateITaackUiEnabler() {
+        if (Holders.grailsApplication.mainContext.containsBean('taackUiEnablerService'))
+            return Holders.grailsApplication.mainContext.getBean('taackUiEnablerService') as ITaackUiEnabler
+        else new TrueTaackUiEnabler() as ITaackUiEnabler
+    }
+
+    final static ITaackUiEnabler taackUiEnabler =  instantiateITaackUiEnabler()
+
 }

@@ -1,8 +1,7 @@
-package taack.render
+package taack.domain
 
 import grails.artefact.controller.support.ResponseRenderer
 import grails.compiler.GrailsCompileStatic
-import grails.plugin.springsecurity.SpringSecurityService
 import grails.validation.Validateable
 import grails.web.api.ServletAttributes
 import grails.web.servlet.mvc.GrailsParameterMap
@@ -16,12 +15,9 @@ import org.hibernate.SessionFactory
 import org.springframework.context.i18n.LocaleContextHolder
 import org.springframework.validation.Errors
 import taack.ast.type.FieldInfo
-import taack.domain.IDomainHistory
+import taack.render.TaackUiService
 import taack.ui.dsl.UiBlockSpecifier
 import taack.ui.dsl.helper.Utils
-import taack.user.IUserCreated
-import taack.user.IUserUpdated
-import taack.user.TaackUser
 import taack.utils.DateFormat
 
 import java.lang.reflect.Field
@@ -44,10 +40,10 @@ import java.text.ParseException
 @GrailsCompileStatic
 class TaackSaveService implements ResponseRenderer, ServletAttributes {
     TaackUiService taackUiService
-    SpringSecurityService springSecurityService
     SessionFactory sessionFactory
 
     private final static Map<String, Closure> fieldCustomSavingClosures = [:]
+    private final static Map<Class, Closure> interfaceCustomSavingClosures = [:]
 
     /**
      * Registers a custom saving closure for a specific entity field.
@@ -57,6 +53,16 @@ class TaackSaveService implements ResponseRenderer, ServletAttributes {
      */
     static final void registerFieldCustomSavingClosure(String fieldName, Closure closure) {
         fieldCustomSavingClosures.put(fieldName, closure)
+    }
+
+    /**
+     * Registers a custom save for specific field when saving a gormEntity.
+     *
+     * @param classInterface : Target interface
+     * @param closure : Custom saving process
+     */
+    static final void registerInterfaceCustomSavingClosure(Class classInterface, Closure closure) {
+        interfaceCustomSavingClosures.put(classInterface, closure)
     }
 
     final String urlMapped(String controller, String action, Map<String, ? extends Object> params = null, boolean isAjax = false) {
@@ -161,11 +167,11 @@ class TaackSaveService implements ResponseRenderer, ServletAttributes {
 //            }
 //        }
 
-        List<Field> classFields = (gormEntity.class.declaredFields + gormEntity.class.superclass.declaredFields).findAll {
-            Field f -> !['id', 'filePath', 'version', 'userCreated', 'userUpdated', 'userLastUpdated', 'dateCreated', 'lastUpdated'].contains(f.name) && !(f.name.contains('_') || f.name.contains('$')) && !(Modifier.isFinal(f.modifiers) || Modifier.isStatic(f.modifiers) || Modifier.isTransient(f.modifiers)) && /*(*/f.name in p.keySet() //|| f.name in belongsToKey)
-        }
+        List<Field> fields = (gormEntity.class.declaredFields + gormEntity.class.superclass.declaredFields) as List<Field>
 
-        for (Field includedField in classFields) {
+        for (Field includedField in fields.findAll {
+            Field f -> !['id', 'filePath', 'version', 'userCreated', 'userUpdated', 'userLastUpdated', 'dateCreated', 'lastUpdated'].contains(f.name) && !(f.name.contains('_') || f.name.contains('$')) && !(Modifier.isFinal(f.modifiers) || Modifier.isStatic(f.modifiers) || Modifier.isTransient(f.modifiers)) && /*(*/f.name in p.keySet() //|| f.name in belongsToKey)
+        }) {
             if (lockedFields && lockedFields[0] != null && lockedFields*.fieldConstraint*.field.contains(includedField)) {
                 // Modify only fields that are not in lockedField
                 continue
@@ -339,7 +345,11 @@ class TaackSaveService implements ResponseRenderer, ServletAttributes {
                 }
             }
         }
-        gormEntity.class.declaredFields*.name.intersect(fieldCustomSavingClosures.keySet()).each { fieldName -> fieldCustomSavingClosures.get(fieldName).call(gormEntity, params)
+        fields*.name.intersect(fieldCustomSavingClosures.keySet()).each { fieldName ->
+            fieldCustomSavingClosures.get(fieldName).call(gormEntity, params)
+        }
+        gormEntity.class.interfaces.toList().intersect(interfaceCustomSavingClosures.keySet()).each { interfaceClass ->
+            interfaceCustomSavingClosures.get(interfaceClass).call(gormEntity, params)
         }
     }
 
@@ -366,26 +376,6 @@ class TaackSaveService implements ResponseRenderer, ServletAttributes {
         }
         if (!doNotBindParams) {
             bindObject(gormEntity, params, lockedFields)
-        }
-
-        try {
-            TaackUser currentUser = springSecurityService.currentUser as TaackUser
-            if (gormEntity.hasChanged()) {
-                if (gormEntity instanceof IUserCreated && gormEntity.objectGetUserCreated() == null) {
-                    gormEntity.objectSetUserCreated(currentUser)
-                } else if (gormEntity.hasProperty('userCreated') && gormEntity['userCreated'] == null) {
-                    gormEntity['userCreated'] = currentUser
-                }
-                if (gormEntity instanceof IUserUpdated) {
-                    gormEntity.objectSetUserUpdated(currentUser)
-                } else if (gormEntity.hasProperty('userUpdated')) {
-                    gormEntity['userUpdated'] = currentUser
-                } else if (gormEntity.hasProperty('userLastUpdated')) {
-                    gormEntity['userLastUpdated'] = currentUser
-                }
-            }
-        } catch (ignored) {
-            log.warn("Ignored Exception: " + ignored.message)
         }
 
         if (!doNotSave && !gormEntity.hasErrors()) {

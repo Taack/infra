@@ -1,12 +1,12 @@
 package taack.ui.dsl.kanban
 
-import grails.util.Holders
+
 import groovy.transform.CompileStatic
 import org.codehaus.groovy.runtime.MethodClosure
 import org.grails.datastore.gorm.GormEntity
-import taack.render.TaackUiEnablerService
+import taack.ui.ITaackUiEnabler
 import taack.ui.dsl.common.Style
-
+import taack.ui.dump.Parameter
 /**
  * {@link taack.ui.dsl.kanban.KanbanSpec(groovy.lang.Closure)} delegated class.
  *
@@ -15,7 +15,7 @@ import taack.ui.dsl.common.Style
 @CompileStatic
 final class ColumnSpec {
     final IUiKanbanVisitor kanbanVisitor
-    TaackUiEnablerService taackUiEnablerService = Holders.grailsApplication.mainContext.getBean('taackUiEnablerService') as TaackUiEnablerService
+    ITaackUiEnabler taackUiEnablerService = Parameter.taackUiEnabler
 
     ColumnSpec(IUiKanbanVisitor kanbanVisitor) {
         this.kanbanVisitor = kanbanVisitor

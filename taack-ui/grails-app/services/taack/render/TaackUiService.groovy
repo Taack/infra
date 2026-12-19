@@ -1,13 +1,10 @@
 package taack.render
 
-
 import java.nio.charset.StandardCharsets
 import taack.ui.dump.markdown.RawMarkdownBlockDump
 import grails.artefact.controller.support.ResponseRenderer
 import grails.compiler.GrailsCompileStatic
 import grails.gsp.PageRenderer
-import grails.plugin.springsecurity.SpringSecurityService
-import grails.plugin.springsecurity.SpringSecurityUtils
 import grails.util.Pair
 import grails.validation.Validateable
 import grails.web.api.ServletAttributes
@@ -26,6 +23,7 @@ import org.springframework.context.MessageSource
 import org.springframework.context.i18n.LocaleContextHolder
 import org.springframework.core.io.Resource
 import taack.ast.type.FieldInfo
+import taack.domain.TaackSaveService
 import taack.ui.TaackUi
 import taack.ui.TaackUiConfiguration
 import taack.ui.dsl.*
@@ -35,7 +33,6 @@ import taack.ui.dump.html.theme.ThemeLook
 import taack.ui.dump.html.theme.ThemeMode
 import taack.ui.dump.html.theme.ThemeSelector
 import taack.ui.dump.html.theme.ThemeSize
-import taack.user.TaackUser
 
 /**
  * Service responsible for rendering a <i>web page</i> or producing <i>ajax parts</i> of a web page.
@@ -74,7 +71,6 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
     private final int bufferSize = 65_536
 
     ThemeService themeService
-    SpringSecurityService springSecurityService
     TaackSaveService taackSaveService
 
     @Autowired
@@ -170,14 +166,6 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
             return
         }
         htmlBlock.getOutput(new BufferedOutputStream(webRequest.response.outputStream))
-    }
-
-    private TaackUser getCurrentUser() {
-        try {
-            return springSecurityService.currentUser as TaackUser
-        } catch (ignored) {
-            return null
-        }
     }
 
     /**
@@ -607,9 +595,10 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
     private void noTemplate(String lang, ThemeMode themeMode, ThemeMode themeAuto, ThemeLook themeLook, RawHtmlBlockDump htmlBlock, RawHtmlBlockDump menuBlock, String... paramsToKeep) {
 
 //        AssetResourceLocator assets = assetResourceLocator as AssetResourceLocator
-
+        webRequest.response.setHeader("Content-Type", "text/html; charset=UTF-8")
         BufferedOutputStream bout = new BufferedOutputStream(webRequest.response.outputStream, bufferSize)
 
+        TaackUiConfiguration conf
         String lookAttribute = themeLook.themeAttribute ? " data-taack-theme=${themeLook.themeAttribute}" : ''
         String lookStylesheet = themeLook.themeAttribute ? "<link rel=\"stylesheet\" href=\"/assets/taack-${themeLook.themeAttribute}.css\"/>" : ''
         bout << """\
@@ -640,12 +629,12 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
     <script src="/assets/application-taack.js"></script>
     """
         bout << """\
-    <title>${TaackUiConfiguration.defaultTitle}</title>
+    <title>${conf.defaultTitle}</title>
     ${bootstrapCssTag}
     <style>
     :root {
-        --taack-navbar-bg: ${TaackUiConfiguration.bgColor};
-        --taack-navbar-color: ${TaackUiConfiguration.fgColor};
+        --taack-navbar-bg: ${conf.bgColor};
+        --taack-navbar-color: ${conf.fgColor};
     }
     </style>
     <link rel="stylesheet" href="/assets/application-taack.css"/>
@@ -656,10 +645,10 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
 
 <body>
 
-<nav class="navbar navbar-expand-md ${TaackUiConfiguration.fixedTop ? "fixed-top" : ""}">
+<nav class="navbar navbar-expand-md ${conf.fixedTop ? "fixed-top" : ""}">
     <div id="dropdownNav" class="container-fluid">
-        <a class="navbar-brand" href="/"><img src='/assets/${TaackUiConfiguration.logoFileName}' width='${TaackUiConfiguration.logoWidth}'
-                                                      height='${TaackUiConfiguration.logoHeight}' alt="Logo"/>
+        <a class="navbar-brand" href="/"><img src='/assets/${conf.logoFileName}' width='${conf.logoWidth}'
+                                                      height='${conf.logoHeight}' alt="Logo"/>
         </a>
         <button id="dLabel" class="navbar-toggler navbar-dark" type="button" data-bs-toggle="collapse"
                 data-bs-target="#navbarSupportedContent"
@@ -677,17 +666,15 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
             <ul class="navbar-nav flex-row ml-md-auto ">
 """
         boolean hasMenu = false
-        if (TaackUiConfiguration.hasMenuLogin) {
-            TaackUser currentUser = getCurrentUser()
-            if (currentUser) {
-                hasMenu = true
-                String switchedUsername = SpringSecurityUtils.getSwitchedUserOriginalUsername()
-                if (switchedUsername)
+        if (conf.hasMenuLogin) {
+            String username = request.remoteUser
+            if (username) {
+                if (request.isUserInRole("ROLE_PREVIOUS_ADMINISTRATOR"))
                     bout << """\
                     <li class="nav-item dropdown">
                         <form action='${request.contextPath}/logout/impersonate' method='POST'>
                             <input type='submit'
-                                   value="Resume as ${switchedUsername}"/>
+                                   value="Resume"/>
                         </form>
                     </li>
                 """
@@ -696,7 +683,7 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
                     <li class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle" id="navbarUser" role="button"
                            data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-                            ${currentUser.username}
+                            ${username}
                         </a>
 
                         <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="navbarUser" style="text-align: center;">

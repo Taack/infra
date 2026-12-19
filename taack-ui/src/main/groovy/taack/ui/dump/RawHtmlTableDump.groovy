@@ -8,7 +8,6 @@ import org.springframework.context.i18n.LocaleContextHolder
 import taack.ast.type.FieldInfo
 import taack.ast.type.GetMethodReturn
 import taack.ast.type.WidgetKind
-import taack.render.TaackUiEnablerService
 import taack.render.TaackUiService
 import taack.ui.EnumOptions
 import taack.ui.IEnumOptions
@@ -93,7 +92,7 @@ final class RawHtmlTableDump implements IUiTableVisitor {
             case [Boolean, boolean]:
                 return tr("default.boolean.${value.toString()}", locale)
             default:
-                return TaackUiEnablerService.sanitizeString(value.toString())
+                return Parameter.sanitizeString(value.toString())
         }
     }
 
@@ -114,7 +113,7 @@ final class RawHtmlTableDump implements IUiTableVisitor {
         if (fieldInfo && style) {
             displayBlock += style
         }
-        String content = TaackUiEnablerService.sanitizeString(fieldInfo.value.toString())
+        String content = Parameter.sanitizeString(fieldInfo.value.toString())
         HTMLTxtContent cellHTML = new HTMLTxtContent(content ?: '<br/>')
 
         UiMenuSpecifier menu = TaackUiService.contextualMenuClosureFromField(fieldInfo)
@@ -248,7 +247,7 @@ final class RawHtmlTableDump implements IUiTableVisitor {
 
     @Override
     void visitRowAction(String i18n, final ActionIcon actionIcon, final Style style, final String controller, final String action, final Long id, Map<String, ?> params, final Boolean isAjax) {
-        i18n = TaackUiEnablerService.sanitizeString(i18n)
+        i18n = Parameter.sanitizeString(i18n)
         i18n ?= parameter.trField(controller, action, id != null || params.containsKey('id'))
         blockLog.savePosition()
         if (actionIcon.style) blockLog.topElement = rowActionGroup(actionIcon.style)
@@ -279,7 +278,7 @@ final class RawHtmlTableDump implements IUiTableVisitor {
 
     @Override
     void visitRowAction(String linkText, final String controller, final String action, final Long id, Map<String, ?> params, final Boolean isAjax) {
-        linkText = TaackUiEnablerService.sanitizeString(linkText)
+        linkText = Parameter.sanitizeString(linkText)
         params ?= [:]
         blockLog.topElement.addChildren(
                 new HTMLDiv().builder.addChildren(
@@ -415,7 +414,7 @@ final class RawHtmlTableDump implements IUiTableVisitor {
     private appendRowField(final String value, final Style style, final boolean sanitize) {
         boolean addColumn = !isInCol
         if (addColumn) visitColumn(null, null)
-        if (sanitize) blockLog.topElement.builder.addChildren(displayCell(TaackUiEnablerService.sanitizeString(value), style, null))
+        if (sanitize) blockLog.topElement.builder.addChildren(displayCell(Parameter.sanitizeString(value), style, null))
         else blockLog.topElement.builder.addChildren(displayCell(value, style, null))
 //, firstInCol, isInCol))
         if (addColumn) visitColumnEnd()
@@ -613,7 +612,7 @@ final class RawHtmlTableDump implements IUiTableVisitor {
         // TODO
 //        boolean addColumn = !isInCol
 //        if (addColumn) visitColumn(null, null)
-//        blockLog.topElement.builder.addChildren(displayCell(TaackUiEnablerService.sanitizeString(value), style, null))
+//        blockLog.topElement.builder.addChildren(displayCell(Parameter.sanitizeString(value), style, null))
 ////, firstInCol, isInCol))
 //        if (addColumn) visitColumnEnd()
 

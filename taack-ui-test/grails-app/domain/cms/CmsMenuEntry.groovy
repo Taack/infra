@@ -33,7 +33,7 @@ class CmsMenuEntry {
 
     static constraints = {
         title nullable: true
-        code updateable: false
+        code updatable: false
         includeInFooter nullable: true
         parent nullable: true
         page nullable: true

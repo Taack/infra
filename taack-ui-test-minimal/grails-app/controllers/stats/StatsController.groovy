@@ -1,7 +1,6 @@
 package stats
 
 import grails.compiler.GrailsCompileStatic
-import grails.plugin.springsecurity.annotation.Secured
 import grails.validation.Validateable
 import grails.web.api.WebAttributes
 import jakarta.annotation.PostConstruct
@@ -9,7 +8,7 @@ import lodomain.TestInlineEdit
 import lodomain.TestStatus
 import org.codehaus.groovy.runtime.MethodClosure as MC
 import org.grails.datastore.gorm.GormEntity
-import taack.render.TaackSaveService
+import taack.domain.TaackSaveService
 import taack.render.TaackUiService
 import taack.ui.dsl.UiBlockSpecifier
 import taack.ui.dsl.UiShowSpecifier
@@ -47,7 +46,6 @@ class StatsParams implements Validateable {
 }
 
 @GrailsCompileStatic
-@Secured(['permitAll'])
 class StatsController implements WebAttributes {
 
     TaackUiService taackUiService
@@ -180,8 +178,7 @@ class StatsController implements WebAttributes {
                 testInlineEditList << testInlineEdit
                 taackUiService.ajaxReload()
             } else
-                taackSaveService.reloadOrRenderErrors(testInlineEdit)
-
+               taackSaveService.reloadOrRenderErrors(testInlineEdit)
         }
     }
 
