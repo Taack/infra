@@ -2,6 +2,9 @@ package taack.solr
 
 
 import grails.plugins.Plugin
+import org.grails.datastore.mapping.core.Datastore
+import org.springframework.context.ConfigurableApplicationContext
+import taack.domain.TaackSearchService
 
 class TaackUiSearchGrailsPlugin extends Plugin {
 
@@ -31,7 +34,11 @@ class TaackUiSearchGrailsPlugin extends Plugin {
     }
 
     void doWithApplicationContext() {
-        // TODO Implement post initialization spring config (optional)
+        // Keep the index up to date when indexed entities change.
+        TaackSearchService taackSearchService = applicationContext.getBean(TaackSearchService)
+        applicationContext.getBeansOfType(Datastore).values().each { Datastore datastore ->
+            (applicationContext as ConfigurableApplicationContext).addApplicationListener(new SolrIndexEventListener(datastore, taackSearchService))
+        }
     }
 
     void onChange(Map<String, Object> event) {

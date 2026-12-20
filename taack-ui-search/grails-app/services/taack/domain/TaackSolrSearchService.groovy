@@ -3,7 +3,7 @@ package taack.domain
 import grails.compiler.GrailsCompileStatic
 import grails.util.Pair
 import grails.web.api.WebAttributes
-import jakarta.annotation.PostConstruct
+import jakarta.annotation.PreDestroy
 import org.apache.solr.client.solrj.SolrClient
 import org.apache.solr.client.solrj.SolrQuery
 import org.apache.solr.client.solrj.SolrRequest
@@ -15,6 +15,7 @@ import org.apache.solr.client.solrj.response.FacetField
 import org.apache.solr.client.solrj.response.GroupResponse
 import org.apache.solr.client.solrj.response.QueryResponse
 import org.apache.solr.client.solrj.response.RangeFacet
+import org.apache.solr.common.SolrDocument
 import org.apache.solr.common.SolrInputDocument
 import org.apache.tika.metadata.Metadata
 import org.apache.tika.parser.AutoDetectParser
@@ -22,21 +23,26 @@ import org.apache.tika.parser.ParseContext
 import org.apache.tika.parser.ocr.TesseractOCRConfig
 import org.apache.tika.sax.BodyContentHandler
 import org.codehaus.groovy.runtime.MethodClosure as MC
+import org.grails.datastore.gorm.GormEnhancer
 import org.grails.datastore.gorm.GormEntity
+import org.grails.datastore.gorm.GormStaticApi
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.MessageSource
 import org.springframework.web.servlet.support.RequestContextUtils as RCU
-import taack.solr.SolrIndexerVisitor
-import taack.solr.SolrSearcherVisitor
-import taack.solr.SolrSpecifier
+import taack.solr.*
 import taack.ui.TaackUiConfiguration
 import taack.ui.dsl.UiBlockSpecifier
 import taack.ui.dsl.UiTableSpecifier
 import taack.ui.dsl.block.BlockSpec
 import taack.ui.dsl.common.ActionIcon
 import taack.ui.dsl.common.IconStyle
+import taack.ui.dump.Parameter
 
 import javax.management.BadAttributeValueExpException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.atomic.AtomicBoolean
 
 @GrailsCompileStatic
 final class TaackSolrSearchService implements WebAttributes {
@@ -175,8 +181,10 @@ final class TaackSolrSearchService implements WebAttributes {
                                 def hl = highlighting[docId]
                                 def iSep = docId.lastIndexOf('-')
                                 def solrSpecifier = mapSolrSpecifier[classMap[docId.substring(0, iSep)]]?.bValue
-                                if (solrSpecifier) {
-                                    def id = Long.parseLong(docId.substring(iSep + 1))
+                                String idPart = docId.substring(iSep + 1)
+                                // Solr knows nothing of rights: show nothing of a hit, not even its label, the user may not see.
+                                if (solrSpecifier && idPart.isLong() && maySee(mapSolrSpecifier, solrSpecifier.type, idPart.toLong())) {
+                                    def id = idPart.toLong()
                                     row {
                                         rowColumn(2) {
                                             TaackGormClass c = TaackGormClassRegisterService.getTaackGormClass(solrSpecifier.type.name)
@@ -206,62 +214,247 @@ final class TaackSolrSearchService implements WebAttributes {
         }
     }
 
-    private final void indexAllClass(Class<? extends GormEntity> aClass, Map<Class<? extends GormEntity>, Pair<TaackSearchService.IIndexService, SolrSpecifier>> mapSolrSpecifier, TaackSearchService.IIndexService toIndex, SolrSpecifier solrSpecifier) {
-        SolrClient solrClient = newSolrClient
-        log.info "indexAll ${aClass}"
-        try {
-            toIndex.indexThose(aClass).each {
-                SolrInputDocument d = new SolrInputDocument([:])
-                try {
-                    solrSpecifier.visitSolr(new SolrIndexerVisitor(d, it), it)
-                } catch (e) {
-                    log.error("Cannot index object: ${e.message}")
-                }
-                solrClient.add d
+    final SolrHits searchHits(SolrHitQuery query, Map<Class<? extends GormEntity>, Pair<TaackSearchService.IIndexService, SolrSpecifier>> mapSolrSpecifier) {
+        Collection<Class<? extends GormEntity>> targetClasses = (query.classes ?: mapSolrSpecifier.keySet()).findAll { mapSolrSpecifier.containsKey(it) }
+        if (!targetClasses) return new SolrHits(numFound: 0, hits: [], typeCounts: [:])
+
+        SolrQuery sq = new SolrQuery(query.q?.trim() ?: '*:*')
+        sq.add('defType', 'edismax')
+        sq.add('q.alt', '*:*')
+        sq.add('ps', '7')
+        sq.setFields('id', 'score')
+        sq.start = Math.max(0, query.start)
+        sq.rows = Math.max(1, query.rows)
+        sq.add('hl', 'true')
+        sq.add('hl.snippets', query.snippets.toString())
+        sq.add('hl.method', 'unified')
+        sq.add('hl.fragsize', query.fragSize.toString())
+        // Extracted text has few sentence ends: cut on words, or a passage can be thousands of characters long.
+        sq.add('hl.bs.type', 'WORD')
+        sq.add('hl.fragsizeIsMinimum', 'false')
+        sq.add('hl.highlightMultiTerm', 'true')
+        // Extracted file contents are up to 500,000 characters: the default (51,200) misses matches past the start.
+        sq.add('hl.maxAnalyzedChars', '1000000')
+        sq.add('facet', 'true')
+        sq.add('facet.mincount', '1')
+        sq.addFacetField('type_s')
+        sq.add('fq', "type_s:(${targetClasses*.simpleName.join(' OR ')})".toString())
+        for (String fq in query.filterQueries) sq.add('fq', fq)
+
+        Map<String, String> labels = [:]
+        Map<String, Class<? extends GormEntity>> classMap = [:]
+        Set<String> highlightFields = []
+        Set<String> queryFields = []
+        for (Class<? extends GormEntity> c in targetClasses) {
+            SolrSearcherVisitor visitor = new SolrSearcherVisitor(query.locale, messageSource)
+            try {
+                mapSolrSpecifier[c].bValue.visitSolr(visitor)
+            } catch (Exception e) {
+                // A specifier must accept a null entity; one that does not must not break the search of the others.
+                log.error("SolrSpecifier of ${c.name} fails without entity, its fields are not searched", e)
+                continue
             }
-        } catch (e) {
-            log.error("Cannot index ${aClass}: ${e.message}")
+            labels.putAll visitor.i18nMap
+            classMap.put c.simpleName, c
+            highlightFields.addAll visitor.fields
+            queryFields.addAll visitor.boostFields.collect { String f -> phoneticBoosted(f, query.phoneticBoost) }
         }
-        log.info "indexAll ${aClass} ends"
-        solrClient.commit()
-        log.info "indexAll ${aClass} commit ends"
+        sq.add('hl.fl', highlightFields.join(' '))
+        sq.add('qf', queryFields.join(' '))
+
+        QueryResponse response = newSolrClient.withCloseable { SolrClient client -> client.query(sq, SolrRequest.METHOD.POST) }
+        Map<String, Map<String, List<String>>> highlighting = response.highlighting ?: [:]
+        List<SolrHit> hits = []
+        for (SolrDocument doc in response.results) {
+            String docId = doc.getFieldValue('id') as String
+            int iSep = docId.lastIndexOf('-')
+            Class<? extends GormEntity> type = iSep > 0 ? classMap[docId.substring(0, iSep)] : null
+            if (!type || !docId.substring(iSep + 1).isLong()) continue
+            List<SolrHighlight> highlights = highlighting[docId]?.findAll { it.value }?.collect {
+                new SolrHighlight(field: it.key, label: labels[it.key] ?: it.key, snippets: it.value)
+            } ?: []
+            hits << new SolrHit(type: type, id: docId.substring(iSep + 1).toLong(), score: doc.getFieldValue('score') as Float, highlights: highlights)
+        }
+        Map<String, Long> typeCounts = response.getFacetField('type_s')?.values?.collectEntries { [(it.name): it.count] } ?: [:]
+        new SolrHits(numFound: response.results.numFound, hits: hits, typeCounts: typeCounts)
     }
 
-    final void indexAll(Map<Class<? extends GormEntity>, Pair<TaackSearchService.IIndexService, SolrSpecifier>> mapSolrSpecifier) {
-        SolrClient solrClient = newSolrClient
-        solrClient.deleteByQuery('*:*')
-        createSolrSchemas()
-        mapSolrSpecifier.each {
-            indexAllClass(it.key, mapSolrSpecifier, it.value.aValue, it.value.bValue)
-        }
+    /** @param field a qf entry, {@code name^boost} */
+    private static String phoneticBoosted(String field, float factor) {
+        int at = field.lastIndexOf('^')
+        if (factor == 1f || at < 0 || !field.substring(0, at).endsWith(SolrFieldType.TXT_NO_ACCENT.suffix)) return field
+        "${field.substring(0, at)}^${field.substring(at + 1).toFloat() * factor}"
     }
 
-    final void indexAllOnly(String name, Map<Class<? extends GormEntity>, Pair<TaackSearchService.IIndexService, SolrSpecifier>> mapSolrSpecifier) {
-        SolrClient solrClient = newSolrClient
-        solrClient.deleteByQuery('*:*')
-        createSolrSchemas()
-        mapSolrSpecifier.each {
-            if (it.key.simpleName == name) indexAllClass(it.key, mapSolrSpecifier, it.value.aValue, it.value.bValue)
-        }
+    /** Entities read and sent to Solr together: each batch has its own Hibernate session, so memory stays flat. */
+    private static final int INDEX_BATCH = 100
+    /** Incremental changes are committed within this delay, rather than once per save. */
+    private static final int COMMIT_WITHIN_MS = 10_000
+    /** Marks the documents written by a full reindex; the others are removed when it ends. */
+    private static final String INDEX_RUN_FIELD = 'indexRun_l'
+    /** Documents that tagCsv writes, which no reindex rebuilds. */
+    private static final String TAG_CSV_TYPE = 'TagCSV'
+
+    /**
+     * One thread for every write to the index: an incremental change queued during a full reindex runs after it, so the
+     * reindex cannot remove what the change wrote.
+     */
+    private final ExecutorService indexer = Executors.newSingleThreadExecutor({ Runnable r ->
+        Thread t = new Thread(r, 'solr-indexer')
+        t.daemon = true
+        t
+    } as ThreadFactory)
+    private final AtomicBoolean fullIndexRunning = new AtomicBoolean()
+
+    @PreDestroy
+    void stopIndexer() {
+        indexer.shutdownNow()
     }
 
-    final void indexOnlyEntity(SolrSpecifier solrSpecifier, GormEntity... entity) {
-        SolrClient solrClient = newSolrClient
-        try {
-            entity.each {
-                SolrInputDocument d = new SolrInputDocument([:])
-                try {
-                    solrSpecifier.visitSolr(new SolrIndexerVisitor(d, it), it)
-                } catch (e) {
-                    log.error("Cannot index object: ${e.message}")
+    final boolean maySee(Map<Class<? extends GormEntity>, Pair<TaackSearchService.IIndexService, SolrSpecifier>> mapSolrSpecifier,
+                         Class<? extends GormEntity> type, Long id) {
+        TaackGormClass c = TaackGormClassRegisterService.getTaackGormClass(type.name)
+        if (!c?.showMethod || id == null || !GormEnhancer.findStaticApi(type).exists(id)) return false
+        if (!Parameter.taackUiEnabler.hasAccess(c.showMethod, id)) return false
+        MC access = mapSolrSpecifier[type]?.bValue?.accessAction
+        access == null || Parameter.taackUiEnabler.hasAccess(access, id)
+    }
+
+    /**
+     * @param onlyName simple name of the one class to reindex, or null for all
+     * @return false if a reindex is already running
+     */
+    final boolean indexAll(Map<Class<? extends GormEntity>, Pair<TaackSearchService.IIndexService, SolrSpecifier>> mapSolrSpecifier, String onlyName) {
+        if (!fullIndexRunning.compareAndSet(false, true)) {
+            log.warn "A full reindex is already running"
+            return false
+        }
+        indexer.execute({
+            long run = System.currentTimeMillis()
+            log.info "Full reindex ${run} starts${onlyName ? " for ${onlyName}" : ''}"
+            try {
+                createSolrSchemas()
+                List<String> failed = []
+                mapSolrSpecifier.each { Class<? extends GormEntity> type, Pair<TaackSearchService.IIndexService, SolrSpecifier> p ->
+                    if (!onlyName || type.simpleName == onlyName) {
+                        boolean done
+                        try {
+                            done = indexAllClass(type, p.aValue, p.bValue, run)
+                        } catch (Exception e) {
+                            log.error("Cannot index ${type.name}", e)
+                            done = false
+                        }
+                        if (!done) failed << type.simpleName
+                    }
                 }
-                solrClient.add d
+                // Documents this run did not write are stale, except those of a class that could not be listed.
+                String kept = ([TAG_CSV_TYPE] + failed).collect { "-type_s:\"${it}\"" }.join(' ')
+                String stale = onlyName ? "type_s:\"${onlyName}\" -${INDEX_RUN_FIELD}:${run}" : "*:* -${INDEX_RUN_FIELD}:${run} ${kept}"
+                newSolrClient.withCloseable { SolrClient client ->
+                    client.deleteByQuery(stale)
+                    client.commit()
+                }
+                log.info "Full reindex ${run} ends${failed ? ", could not list ${failed}" : ''}"
+            } catch (Throwable e) {
+                log.error("Full reindex ${run} failed", e)
+            } finally {
+                fullIndexRunning.set(false)
             }
-        } catch (e) {
-            log.error("Cannot index: ${e.message}")
+        } as Runnable)
+        true
+    }
+
+    /** @return false if the entities to index could not be listed */
+    private boolean indexAllClass(Class<? extends GormEntity> type, TaackSearchService.IIndexService toIndex, SolrSpecifier solrSpecifier, long run) {
+        GormStaticApi api = GormEnhancer.findStaticApi(type)
+        List<Serializable> ids
+        try {
+            ids = api.withNewSession { toIndex.indexThose(type)?.collect { GormEntity e -> e.ident() } } as List<Serializable>
+        } catch (Exception e) {
+            log.error("Cannot list the ${type.name} to index", e)
+            return false
         }
-        log.info("index all $entity")
-        solrClient.commit()
+        log.info "indexAll ${type.name}: ${ids?.size() ?: 0}"
+        if (!ids) return true
+        int done = 0
+        newSolrClient.withCloseable { SolrClient client ->
+            for (List<Serializable> batch in ids.collate(INDEX_BATCH)) {
+                List<SolrInputDocument> docs = api.withNewSession {
+                    api.getAll(batch).findAll().collect { Object e -> toDocument(solrSpecifier, e as GormEntity, run) }
+                } as List<SolrInputDocument>
+                if (docs) addAll(client, docs)
+                done += batch.size()
+                if (done % 5000 < INDEX_BATCH) log.info "indexAll ${type.simpleName}: ${done}/${ids.size()}"
+            }
+            client.commit()
+        }
+        true
+    }
+
+    /** Sends documents in one request; if Solr refuses it, one by one, so that one bad document only loses itself. */
+    private void addAll(SolrClient client, List<SolrInputDocument> docs, Integer commitWithinMs = null) {
+        try {
+            commitWithinMs ? client.add(docs, commitWithinMs) : client.add(docs)
+        } catch (Exception batchError) {
+            for (SolrInputDocument d in docs) {
+                try {
+                    commitWithinMs ? client.add(d, commitWithinMs) : client.add(d)
+                } catch (Exception e) {
+                    log.error("Solr refuses ${d.getFieldValue('id')}: ${e.message}")
+                }
+            }
+        }
+    }
+
+    /** Indexes, or removes, the given entities in the background, once the transaction that changed them has committed. */
+    final void indexChanged(Pair<TaackSearchService.IIndexService, SolrSpecifier> registration, Class<? extends GormEntity> type, Collection<Serializable> ids) {
+        if (!registration || !ids) return
+        List<Serializable> changed = new ArrayList<Serializable>(ids)
+        indexer.execute({
+            try {
+                GormStaticApi api = GormEnhancer.findStaticApi(type)
+                List<SolrInputDocument> docs = []
+                List<String> removed = []
+                api.withNewSession {
+                    for (Serializable id in changed) {
+                        GormEntity entity = api.get(id) as GormEntity
+                        Boolean indexed = entity ? registration.aValue.isIndexed(entity) : Boolean.FALSE
+                        if (indexed) docs << toDocument(registration.bValue, entity, null)
+                        else if (indexed != null) removed << "${type.simpleName}-${id}".toString()
+                    }
+                }
+                if (docs || removed) {
+                    newSolrClient.withCloseable { SolrClient client ->
+                        if (docs) addAll(client, docs, COMMIT_WITHIN_MS)
+                        if (removed) client.deleteById(removed, COMMIT_WITHIN_MS)
+                    }
+                    log.info "index ${type.simpleName}: ${docs.size()} updated, ${removed.size()} removed"
+                }
+            } catch (Throwable e) {
+                log.error("Cannot index ${type.simpleName} ${changed}", e)
+            }
+        } as Runnable)
+    }
+
+    final void indexOnlyEntity(SolrSpecifier solrSpecifier, GormEntity... entities) {
+        List<SolrInputDocument> docs = entities.collect { GormEntity e -> toDocument(solrSpecifier, e, null) }
+        newSolrClient.withCloseable { SolrClient client ->
+            client.add(docs)
+            client.commit()
+        }
+        log.info("indexed ${docs.size()} ${solrSpecifier.type.simpleName}")
+    }
+
+    private SolrInputDocument toDocument(SolrSpecifier solrSpecifier, GormEntity entity, Long run) {
+        SolrInputDocument d = new SolrInputDocument([:])
+        try {
+            solrSpecifier.visitSolr(new SolrIndexerVisitor(d, entity, solrSpecifier.type), entity)
+        } catch (Exception e) {
+            // The fields set before the failure are still worth indexing.
+            log.error("Cannot index ${solrSpecifier.type.simpleName} ${entity.ident()}: ${e.message}")
+        }
+        if (run != null) d.setField(INDEX_RUN_FIELD, run)
+        d
     }
 
     private void createSolrSchemas() {

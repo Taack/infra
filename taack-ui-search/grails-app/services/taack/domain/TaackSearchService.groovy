@@ -4,6 +4,10 @@ import grails.compiler.GrailsCompileStatic
 import grails.util.Pair
 import org.codehaus.groovy.runtime.MethodClosure as MC
 import org.grails.datastore.gorm.GormEntity
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
+import taack.solr.SolrHitQuery
+import taack.solr.SolrHits
 import taack.solr.SolrSpecifier
 import taack.ui.dsl.UiBlockSpecifier
 /**
@@ -59,7 +63,19 @@ class TaackSearchService {
      * Returned entities will be indexed as specified via {@link #registerSolrSpecifier(taack.domain.TaackSearchService.IIndexService, taack.solr.SolrSpecifier)}
      */
     interface IIndexService {
+        /** @return every entity of this class to put in the index on a full reindex, or null if this service does not index it */
         List<? extends GormEntity> indexThose(Class<? extends GormEntity> toIndex)
+
+        /**
+         * Whether an entity that has just been saved belongs to the index, so that it is indexed, or removed, without
+         * waiting for a full reindex. It must agree with {@link #indexThose}.
+         *
+         * @return true to index it, false to remove it from the index, null (the default) to leave the index as it is
+         * until the next full reindex
+         */
+        default Boolean isIndexed(GormEntity entity) {
+            null
+        }
     }
 
     private static Map<Class<? extends GormEntity>, Pair<IIndexService, SolrSpecifier>> mapSolrSpecifier = [:]
@@ -86,19 +102,99 @@ class TaackSearchService {
         taackSolrSearchService.search(q, search, mapSolrSpecifier, classes)
     }
 
-    final void indexAll() {
-        taackSolrSearchService.indexAll(mapSolrSpecifier)
+    /**
+     * Full text search returning raw hits, for callers that render the results themselves (APIs, MCP tools).
+     * Solr knows nothing of rights: check that the current user may see each hit before showing any of it.
+     *
+     * @param query What to search, see {@link SolrHitQuery}
+     * @return hits in relevance order, with highlighted passages
+     */
+    final SolrHits searchHits(SolrHitQuery query) {
+        taackSolrSearchService.searchHits(query, mapSolrSpecifier)
     }
 
-    final void indexAllOnly(String name) {
-        taackSolrSearchService.indexAllOnly(name, mapSolrSpecifier)
+    /**
+     * @return the classes registered with {@link #registerSolrSpecifier}
+     */
+    final Set<Class<? extends GormEntity>> getIndexedClasses() {
+        Collections.unmodifiableSet(mapSolrSpecifier.keySet())
+    }
+
+    /**
+     * Whether the current user may see a hit: open the show page of its type, and call the access action of its
+     * {@link SolrSpecifier} when it has one. A deleted entity is never seen.
+     */
+    final boolean maySee(Class<? extends GormEntity> type, Long id) {
+        taackSolrSearchService.maySee(mapSolrSpecifier, type, id)
+    }
+
+    /**
+     * Rebuilds the whole index in the background. The current index answers searches meanwhile; documents of entities
+     * no longer indexed are removed at the end.
+     *
+     * @return false if a reindex is already running
+     */
+    final boolean indexAll() {
+        taackSolrSearchService.indexAll(mapSolrSpecifier, null)
+    }
+
+    /**
+     * Rebuilds the index of one class in the background, see {@link #indexAll}.
+     *
+     * @param name simple name of the class
+     */
+    final boolean indexAllOnly(String name) {
+        taackSolrSearchService.indexAll(mapSolrSpecifier, name)
     }
 
     final void indexOnlyEntity(GormEntity... entities) {
-        if (entities != null) {
-            Class entityClass = entities.first().class
-            taackSolrSearchService.indexOnlyEntity(mapSolrSpecifier[entityClass].bValue, entities)
+        if (entities) {
+            Class<? extends GormEntity> type = registeredClass(entities.first().class as Class<? extends GormEntity>)
+            if (type) taackSolrSearchService.indexOnlyEntity(mapSolrSpecifier[type].bValue, entities)
         }
+    }
+
+    /**
+     * Called by {@link taack.solr.SolrIndexEventListener} when an entity is inserted, updated or deleted: once the
+     * transaction commits, the index follows the entities of a registered class, see {@link IIndexService#isIndexed}.
+     */
+    final void entityChanged(Class<? extends GormEntity> entityClass, Serializable id, boolean deleted) {
+        Class<? extends GormEntity> type = registeredClass(entityClass)
+        if (!type) return
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            taackSolrSearchService.indexChanged(mapSolrSpecifier[type], type, [id])
+            return
+        }
+        Map<Class<? extends GormEntity>, Set<Serializable>> pending =
+                TransactionSynchronizationManager.getResource(PENDING_CHANGES) as Map<Class<? extends GormEntity>, Set<Serializable>>
+        if (pending == null) {
+            pending = [:]
+            TransactionSynchronizationManager.bindResource(PENDING_CHANGES, pending)
+            final Map<Class<? extends GormEntity>, Set<Serializable>> changes = pending
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                void afterCompletion(int status) {
+                    TransactionSynchronizationManager.unbindResourceIfPossible(PENDING_CHANGES)
+                    if (status == STATUS_COMMITTED) {
+                        changes.each { Class<? extends GormEntity> c, Set<Serializable> ids ->
+                            taackSolrSearchService.indexChanged(mapSolrSpecifier[c], c, ids)
+                        }
+                    }
+                }
+            })
+        }
+        pending.computeIfAbsent(type, { new LinkedHashSet<Serializable>() }).add(id)
+    }
+
+    /** Key of the entities changed in the current transaction. */
+    private static final Object PENDING_CHANGES = new Object()
+
+    /** @return the registered class of an entity class: itself or a superclass, or null */
+    private static Class<? extends GormEntity> registeredClass(Class<? extends GormEntity> entityClass) {
+        for (Class c = entityClass; c != null && c != Object; c = c.superclass) {
+            if (mapSolrSpecifier.containsKey(c)) return c as Class<? extends GormEntity>
+        }
+        null
     }
 
     String fileContentToStringWithoutOcr(InputStream stream) {
