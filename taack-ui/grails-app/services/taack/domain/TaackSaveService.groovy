@@ -13,18 +13,19 @@ import org.grails.plugins.web.taglib.ApplicationTagLib
 import org.hibernate.Session
 import org.hibernate.SessionFactory
 import org.springframework.context.i18n.LocaleContextHolder
+import org.springframework.validation.BindingResult
 import org.springframework.validation.Errors
+import org.springframework.validation.FieldError
 import taack.ast.type.FieldInfo
 import taack.render.TaackUiService
 import taack.ui.dsl.UiBlockSpecifier
 import taack.ui.dsl.helper.Utils
 import taack.utils.DateFormat
+import taack.utils.DecimalInput
 
 import java.lang.reflect.Field
 import java.lang.reflect.Modifier
 import java.lang.reflect.ParameterizedType
-import java.text.DecimalFormat
-import java.text.NumberFormat
 import java.text.ParseException
 
 /**
@@ -127,6 +128,21 @@ class TaackSaveService implements ResponseRenderer, ServletAttributes {
         final Long id = params.long('id')
         T gormEntity = getGorm(id, aClass, sessionFactory.currentSession)
         save(gormEntity, lockedFields, doNotSave)
+    }
+
+    // Marked as a binding failure: validate() resets the other errors, and the entity would then be saved without the value typed.
+    private void rejectUnreadableValue(GormEntity gormEntity, String fieldName, String code) {
+        final BindingResult errors = gormEntity.errors as BindingResult
+        final Object typed = params[fieldName]
+        errors.addError(new FieldError(errors.objectName, fieldName, typed, true, errors.resolveMessageCodes(code, fieldName), [fieldLabel(gormEntity, fieldName)] as Object[], null))
+    }
+
+    private static String fieldLabel(GormEntity gormEntity, String fieldName) {
+        for (String key in ["${gormEntity.class.simpleName.uncapitalize()}.${fieldName}.label".toString(), "default.${fieldName}.label".toString()]) {
+            final String label = TaackUiService.tr(key)
+            if (label && label != key) return label
+        }
+        fieldName
     }
 
     private static Long associationId(Object posted) {
@@ -276,9 +292,7 @@ class TaackSaveService implements ResponseRenderer, ServletAttributes {
                                 }
                             } else if (BigDecimal.isAssignableFrom(valueField.type)) {
                                 i18n = 'typeMismatch.java.math.BigDecimal'
-                                NumberFormat nf = DecimalFormat.getInstance(LocaleContextHolder.locale)
-                                if (nf instanceof DecimalFormat) nf.setParseBigDecimal(true)
-                                BigDecimal valueStringBigDecimal = nf.parse(valueString)
+                                BigDecimal valueStringBigDecimal = DecimalInput.parse(valueString, LocaleContextHolder.locale)
                                 if (gormEntity[includedField.name] != valueStringBigDecimal) {
                                     gormEntity[includedField.name] = valueStringBigDecimal
                                     if (isDirtyCheckable) (gormEntity as DirtyCheckable).markDirty(includedField.name)
@@ -326,7 +340,7 @@ class TaackSaveService implements ResponseRenderer, ServletAttributes {
                             }
                         } catch (ParseException | NumberFormatException | IllegalArgumentException parseException) {
                             log.error(parseException.message)
-                            (gormEntity as GormEntity).errors.rejectValue(includedField.name, i18n, [params[includedField.name]] as Object[], null)
+                            rejectUnreadableValue(gormEntity as GormEntity, includedField.name, i18n)
 //                            gormEntity.properties[includedField.name] = params[includedField.name]
                             if (isDirtyCheckable) (gormEntity as DirtyCheckable).markDirty(includedField.name)
                         }

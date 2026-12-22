@@ -3,6 +3,7 @@ package taack.ui.dump
 import grails.util.Triple
 import groovy.transform.CompileStatic
 import org.grails.datastore.gorm.GormEntity
+import org.springframework.context.i18n.LocaleContextHolder
 import taack.ast.type.FieldInfo
 import taack.ast.type.WidgetKind
 import taack.ui.EnumOption
@@ -21,6 +22,7 @@ import taack.ui.dump.html.element.TaackTag
 import taack.ui.dump.html.form.BootstrapForm
 import taack.ui.dump.html.form.IFormTheme
 import taack.ui.dump.html.layout.BootstrapLayout
+import taack.utils.DecimalInput
 
 import java.lang.reflect.ParameterizedType
 import java.lang.reflect.Type
@@ -51,6 +53,10 @@ final class RawHtmlFormDump implements IUiFormVisitor {
         formThemed = new BootstrapForm(blockLog)
         layout = new BootstrapLayout(blockLog)
 
+    }
+
+    static String inputText(final Object value) {
+        value instanceof BigDecimal ? DecimalInput.format(value as BigDecimal, LocaleContextHolder.locale) : value?.toString()
     }
 
     static String inputEscape(final String val) {
@@ -168,7 +174,7 @@ final class RawHtmlFormDump implements IUiFormVisitor {
             } else if (field.fieldConstraint.widget == WidgetKind.ASCIIDOC.name) {
                 blockLog.topElement = formThemed.asciidocInput(blockLog.topElement, qualifiedName, trI18n, isFieldDisabled, isNullable, field.value as String)
             } else {
-                String valueString = inputEscape(field.value?.toString())
+                String valueString = inputEscape(inputText(field.value))
                 if (field.fieldConstraint.widget == WidgetKind.PASSWD.name)
                     blockLog.topElement = formThemed.passwdInput(blockLog.topElement, qualifiedName, trI18n, isFieldDisabled, isNullable, valueString)
                 else
@@ -254,7 +260,7 @@ final class RawHtmlFormDump implements IUiFormVisitor {
     @Override
     void visitReadOnly(String i18n, FieldInfo field) {
         final String trI18n = i18n ?: parameter.trField(field)
-        blockLog.topElement = formThemed.normalInput(blockLog.topElement, field.fieldName, trI18n, true, true, field.value?.toString())
+        blockLog.topElement = formThemed.normalInput(blockLog.topElement, field.fieldName, trI18n, true, true, inputText(field.value))
     }
 
     @Override
@@ -386,7 +392,7 @@ final class RawHtmlFormDump implements IUiFormVisitor {
             }
         } else {
             formThemed.addChildren(
-                    new HTMLInput(InputType.HIDDEN, fieldInfo.value, qualifiedName)
+                    new HTMLInput(InputType.HIDDEN, inputText(fieldInfo.value), qualifiedName)
             )
         }
     }

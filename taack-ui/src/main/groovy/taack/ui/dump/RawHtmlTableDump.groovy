@@ -643,8 +643,8 @@ final class RawHtmlTableDump implements IUiTableVisitor {
         } else if (isDate) {
             blockLog.topElement = formThemed.dateInput(formId, blockLog.topElement, qualifiedName, trI18n, isFieldDisabled, isNullable, field.value as Date, field.fieldConstraint.widget == WidgetKind.DATETIME.name)
         } else {
-            String valueString = RawHtmlFormDump.inputEscape(field.value?.toString())
-            if (field.value instanceof Number) {
+            String valueString = RawHtmlFormDump.inputEscape(RawHtmlFormDump.inputText(field.value))
+            if (field.value instanceof Number && !(field.value instanceof BigDecimal)) {
                 valueString = parameter.nf.format(field.value)
             }
             blockLog.topElement = formThemed.normalInput(formId, blockLog.topElement, qualifiedName, trI18n, isFieldDisabled, isNullable, valueString)

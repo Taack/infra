@@ -345,6 +345,8 @@ final class RawHtmlBlockDump implements IUiBlockVisitor {
             String label
             if (fi.value == null) {
                 label = ''
+            } else if (fi.value instanceof BigDecimal) {
+                label = RawHtmlFormDump.inputText(fi.value)
             } else if (parameter.nf && fi.value instanceof Number) {
                 label = parameter.nf.format(fi.value)
             } else {
