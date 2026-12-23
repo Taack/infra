@@ -56,7 +56,7 @@ final class TaackMetaModelService {
     }
 
     private List listObjectPointing(final ManagedType<?> mt, final Attribute<?, ?> attribute, final Serializable id) {
-        def q = "from ${mt} as c where ${attribute.collection ? "${id} = some elements(c.${attribute.name})" : "c.${attribute.name}=${id}"}"
+        def q = attribute.collection ? "from ${mt} as c JOIN c.${attribute.name} f WHERE f.id = ${id}L" : "from ${mt} as c where c.${attribute.name}.id=${id}L"
         Query query = sessionFactory.currentSession.createQuery(q, mt.getJavaType())
         query.list()
     }
