@@ -665,59 +665,36 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
         bout << """
             <ul class="navbar-nav flex-row ml-md-auto ">
 """
-        boolean hasMenu = false
         if (conf.hasMenuLogin) {
             String username = request.remoteUser
-            if (username) {
-                if (request.isUserInRole("ROLE_PREVIOUS_ADMINISTRATOR"))
-                    bout << """\
+            bout << """\
+                <li class="nav-item dropdown">
+                    <a class="nav-link dropdown-toggle" id="navbarUser" role="button"
+                       data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                        ${username ?: '<img src="/assets/taack/icons/actions/config.svg"/>'}
+                    </a>
+
+                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="navbarUser" style="text-align: center;">
+                        <li class="nav-item dropdown">
+                            <a class="nav-link ajaxLink taackAjaxLink"
+                               ajaxaction="/theme?isAjax=true">${tr 'theme.label'}</a>
+                        </li>
+                        <li class="nav-item dropdown">
+                            ${username ? """<a class="nav-link" href="/logout">${tr 'logout.label'}</a>""" : """<a class="nav-link" href="/login">Login</a>"""}
+                        </li>
+                    </ul>
+                </li>
+            """
+            if (username && request.isUserInRole("ROLE_PREVIOUS_ADMINISTRATOR")) {
+                bout << """\
                     <li class="nav-item dropdown">
                         <form action='${request.contextPath}/logout/impersonate' method='POST'>
-                            <input type='submit'
-                                   value="Resume"/>
+                            <input type='submit' value="Resume"/>
                         </form>
-                    </li>
-                """
-                else
-                    bout << """\
-                    <li class="nav-item dropdown">
-                        <a class="nav-link dropdown-toggle" id="navbarUser" role="button"
-                           data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-                            ${username}
-                        </a>
-
-                        <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="navbarUser" style="text-align: center;">
-                            <li class="nav-item dropdown">
-                                <a class="nav-link ajaxLink taackAjaxLink"
-                                   ajaxaction="/theme?isAjax=true">${tr 'theme.label'}</a>
-                            </li>
-                            <li class="nav-item dropdown">
-                                <a class="nav-link" href="/logout">${tr 'logout.label'}</a>
-                            </li>
-                        </ul>
                     </li>
                 """
             }
         }
-        if (!hasMenu && TaackUiConfiguration.hasMenuLogin)
-            bout << """\
-                    <li class="nav-item dropdown">
-                        <a class="nav-link dropdown-toggle" id="navbarUser" role="button"
-                           data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-                            <img src="/assets/taack/icons/actions/config.svg"/>
-                        </a>
-
-                        <ul class="dropdown-menu" aria-labelledby="navbarUser">
-                            <li class="nav-item dropdown">
-                                <a class="nav-link" ajaxaction="/theme?isAjax=true">${tr('theme.label')}</a>
-                            </li>
-                            <li class="nav-item dropdown">
-                                <a class="nav-link" href="/login">Login</a>
-                            </li>
-
-                        </ul>
-                    </li>
-            """
         bout << """
             </ul>
         </div>
