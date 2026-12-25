@@ -183,8 +183,6 @@ subprojects {
 
             group = "org.taack"
 
-            println "isReleaseVersion() ${isReleaseVersion()}"
-            println "isReleaseVersion ${isReleaseVersion}"
             afterEvaluate {
                 artifacts {
                     archives javadocJar, sourcesJar
@@ -196,9 +194,9 @@ subprojects {
                 }
             }
 
-            tasks.withType(Sign).configureEach {
-                onlyIf { isReleaseVersion() }
-            }
+//            tasks.withType(Sign).configureEach {
+//                onlyIf { isReleaseVersion() }
+//            }
             //do not generate extra load on Nexus with new staging repository if signing fails
             tasks.withType(InitializeNexusStagingRepository).configureEach {
                 shouldRunAfter(tasks.withType(Sign))
