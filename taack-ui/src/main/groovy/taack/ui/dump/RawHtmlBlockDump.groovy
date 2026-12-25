@@ -3,6 +3,7 @@ package taack.ui.dump
 import groovy.transform.CompileStatic
 import org.codehaus.groovy.runtime.MethodClosure
 import org.grails.datastore.gorm.GormEntity
+import org.springframework.web.util.HtmlUtils
 import taack.ast.type.FieldInfo
 import taack.ui.IEnumOption
 import taack.ui.IEnumOptions
@@ -150,7 +151,7 @@ final class RawHtmlBlockDump implements IUiBlockVisitor {
         }
         if (!doAjaxRendering && parameter.targetAjaxBlockId) {
             // a highest priority interface to force the refresh of a target block
-            id = parameter.targetAjaxBlockId
+            id = HtmlUtils.htmlEscape(parameter.targetAjaxBlockId, 'UTF-8')
             doAjaxRendering = true
         }
         if (renderDecision.poke) doAjaxRendering = true
@@ -633,7 +634,7 @@ final class RawHtmlBlockDump implements IUiBlockVisitor {
     void visitMenuOptions(IEnumOptions enumOptions) {
         logEnterBlock('visitMenuOptions')
         splitMenu()
-        String selectedOptionKey = parameter.params[enumOptions.paramKey]
+        String selectedOptionKey = HtmlUtils.htmlEscape(parameter.params[enumOptions.paramKey]?.toString() ?: '', 'UTF-8')
 
         IEnumOption currentOption = selectedOptionKey ? (enumOptions.options.find { it.key == selectedOptionKey }) : enumOptions.currents?.first() as IEnumOption
         String selectedOptionValue = currentOption ? currentOption.value : selectedOptionKey

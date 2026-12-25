@@ -229,6 +229,9 @@ final class TaackFilter<T extends GormEntity<T>> {
 
     private final static List<String> filterMeta = ['offset', 'max', 'sort', 'order', 'grouping', 'lastReadingDate', 'readingDateFieldString']
 
+    /** Names come from the request and are written in the query: only class and field paths, never a secret, whose value could be guessed */
+    private final static String safeName = /(?i)(?!.*(password|secret|token))[\w.\[\]]+/
+
     private static String escapeHqlParameter(final String hqlParam) {
         hqlParam?.replace("'", "''")
     }
@@ -318,7 +321,7 @@ final class TaackFilter<T extends GormEntity<T>> {
                         where << ("sc.${filterExpression.fieldName} IS NOT NULL" as String)
                         occ++
                     } else {
-                        where << ("(upper(sc.${filterExpression.fieldName}) like upper('${filterExpression.value.toString()}') OR sc.${filterExpression.fieldName} IS NULL)" as String)
+                        where << ("(upper(sc.${filterExpression.fieldName}) like upper('${escapeHqlParameter(filterExpression.value.toString())}') OR sc.${filterExpression.fieldName} IS NULL)" as String)
                         occ++
                     }
                     break
@@ -576,6 +579,7 @@ final class TaackFilter<T extends GormEntity<T>> {
         filter?.each { Map.Entry<String, Object> entry ->
             if (entry.value != null && !filterMeta.contains(entry.key) && !entry.key.contains('filterExpression')) {
                 final String entryKey = entry.key as String
+                if (!(entryKey ==~ safeName)) return
                 occ++
                 /**
                  * We process special filter behaviors that are induced by their key names.
@@ -616,7 +620,7 @@ final class TaackFilter<T extends GormEntity<T>> {
                     } else if (f && f.type == Map) {
                         if (entry.value instanceof String) {
                             join.append(" join ${aliasKey} as j${occ}")
-                            where << ("lower(j${occ}) like lower('${entry.value}')" as String)
+                            where << ("lower(j${occ}) like lower('${escapeHqlParameter(entry.value as String)}')" as String)
                         }
                     } else if (f && f.type == Set) {
                         if (entry.value instanceof String) {
@@ -648,6 +652,8 @@ final class TaackFilter<T extends GormEntity<T>> {
                         String entryValue = entry.value as String
                         if (!entryValue.isBlank()) {
                             List<String> numStrs = parseNumber(entryValue)
+                            // Written in the query: anything but a number is ignored
+                            if (!(numStrs ?: [entryValue]).every { String n -> !n || n.isNumber() }) return
                             if (numStrs == null) {
                                 where << ("$aliasKey = $entry.value" as String)
                             } else {
@@ -670,7 +676,7 @@ final class TaackFilter<T extends GormEntity<T>> {
                                 where << ("${aliasKey} is null" as String)
                             } else if (!entryValue.contains(',')) {
                                 if (f && f.type.isEnum()) {
-                                    where << (" $aliasKey = '$entryValue' " as String)
+                                    where << (" $aliasKey = '${escapeHqlParameter(entryValue)}' " as String)
                                 } else if (f && GormEntity.isAssignableFrom(f.type)) {
                                     where << (" ${aliasKey}.id = :np$occ " as String)
                                     namedParams.put('np' + occ, Long.parseLong(entry.value as String))
@@ -703,8 +709,8 @@ final class TaackFilter<T extends GormEntity<T>> {
         }
 
         join = buildJoinClause() ? buildJoinClause().append(join) : join
-        String simpleOrder = filter['order'] ?: order?.toString()
-        String simpleSort = filter['sort'] ?: fields ? RawHtmlFilterDump.getQualifiedName(fields) : null
+        String simpleOrder = filter['order'] ==~ /(?i)asc|desc/ ? filter['order'] : order?.toString()
+        String simpleSort = filter['sort'] ==~ safeName ? filter['sort'] : fields ? RawHtmlFilterDump.getQualifiedName(fields) : null
         String sortOrder = simpleSort && simpleOrder ? " order by sc.$simpleSort $simpleOrder" : ''
         String selectOrder = simpleSort && simpleOrder ? " ,sc.$simpleSort " : ''
 

@@ -210,7 +210,7 @@ final class TaackUiService implements WebAttributes, ResponseRenderer, ServletAt
             menu?.visitMenu(menuBlock)
 
             noTemplate(
-                    params.lang as String,
+                    LocaleContextHolder.locale.toLanguageTag(),
                     themeMode,
                     themeAuto,
                     themeLook,
