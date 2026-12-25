@@ -2,6 +2,7 @@ package taack.ui.dump.html.element
 
 
 import groovy.transform.CompileStatic
+import org.springframework.web.util.HtmlUtils
 import taack.ui.EnumOption
 import taack.ui.IEnumOption
 import taack.ui.IEnumOptions
@@ -16,7 +17,7 @@ final class HTMLOption implements IHTMLElement {
         } else {
             putAttr('value', option.key)
             if (selected) putAttr('selected', null)
-            addChildren(new HTMLTxtContent(option.value))
+            addChildren(new HTMLTxtContent(HtmlUtils.htmlEscape(option.value ?: '', 'UTF-8')))
         }
     }
 

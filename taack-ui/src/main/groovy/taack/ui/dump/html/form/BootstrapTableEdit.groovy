@@ -17,6 +17,7 @@ import taack.ui.dump.html.theme.ThemeSize
 import java.text.SimpleDateFormat
 
 import static taack.render.TaackUiService.tr
+import static taack.ui.dump.html.element.HTMLInput.inputEscape
 
 @CompileStatic
 final class BootstrapTableEdit<T extends GormEntity<T>> {
@@ -36,10 +37,6 @@ final class BootstrapTableEdit<T extends GormEntity<T>> {
 
     private static IHTMLElement divError(String qualifiedName) {
         new HTMLDiv().builder.putAttribute('taackfielderror', qualifiedName).addClasses('form-text').setStyle(new DisplayInlineBlock()).build()
-    }
-
-    private static String inputEscape(final String val) {
-        val?.replace('"', '&quot;')?.replace('\'', '&#39;')?.replace('\n', '')?.replace('\r', '')
     }
 
     static IHTMLElement booleanInput(String formId, IHTMLElement topElement, String qualifiedName, String trI18n, boolean disable, boolean nullable, Boolean value) {

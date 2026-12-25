@@ -14,19 +14,16 @@ import taack.ui.dsl.block.BlockSpec.Width
 import taack.ui.dsl.form.IUiFormVisitor
 import taack.ui.dsl.form.editor.EditorOption
 import taack.ui.dump.common.BlockLog
-import taack.ui.dump.html.element.ButtonStyle
-import taack.ui.dump.html.element.HTMLInput
-import taack.ui.dump.html.element.HTMLTxtContent
-import taack.ui.dump.html.element.InputType
-import taack.ui.dump.html.element.TaackTag
+import taack.ui.dump.html.element.*
 import taack.ui.dump.html.form.BootstrapForm
-import taack.ui.dump.html.form.IFormTheme
 import taack.ui.dump.html.layout.BootstrapLayout
 import taack.utils.DecimalInput
 
 import java.lang.reflect.ParameterizedType
 import java.lang.reflect.Type
 import java.text.NumberFormat
+
+import static taack.ui.dump.html.element.HTMLInput.inputEscape
 
 @CompileStatic
 final class RawHtmlFormDump implements IUiFormVisitor {
@@ -57,10 +54,6 @@ final class RawHtmlFormDump implements IUiFormVisitor {
 
     static String inputText(final Object value) {
         value instanceof BigDecimal ? DecimalInput.format(value as BigDecimal, LocaleContextHolder.locale) : value?.toString()
-    }
-
-    static String inputEscape(final String val) {
-        val?.replace('"', '&quot;')?.replace('\'', '&#39;')?.replace('\n', '')?.replace('\r', '')
     }
 
     private boolean isDisabled(FieldInfo field) {

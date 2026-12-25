@@ -28,12 +28,17 @@ final class HTMLInput implements IHTMLElement {
 
 
     HTMLInput(InputType inputType, Object value, String name, String placeHolder = null, boolean disabled = false, boolean readonly = false) {
-        putAttr('value', value != null ? value.toString() : '')
+        putAttr('value', inputEscape(value?.toString()))
         putAttr('type', inputType.typeText)
         if (name) putAttr('name', name)
         if (placeHolder) putAttr('placeHolder', placeHolder)
         if (readonly) putAttr('readonly', null)
         if (disabled) putAttr('disabled', null)
+    }
+
+    /** Escapes the quotes of an attribute value. The browser reads the same value back, and escaping twice changes nothing. */
+    static String inputEscape(final String val) {
+        val?.replace('"', '&quot;')?.replace('\'', '&#39;')
     }
 
     static HTMLInput inputCheck(Object value, String name, boolean checked = false, boolean disabled = false) {

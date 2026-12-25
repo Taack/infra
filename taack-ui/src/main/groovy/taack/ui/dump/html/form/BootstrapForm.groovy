@@ -22,6 +22,7 @@ import taack.ui.dump.html.theme.ThemeSize
 import java.text.SimpleDateFormat
 
 import static taack.render.TaackUiService.tr
+import static taack.ui.dump.html.element.HTMLInput.inputEscape
 
 @CompileStatic
 final class BootstrapForm<T extends GormEntity<T>> extends BootstrapLayout implements IFormTheme<T> {
@@ -39,10 +40,6 @@ final class BootstrapForm<T extends GormEntity<T>> extends BootstrapLayout imple
         this.floating = floating
         this.noLabel = noLabel
         constructorIFormThemed()
-    }
-
-    private static String inputEscape(final String val) {
-        val?.replace('"', '&quot;')?.replace('\'', '&#39;')?.replace('\n', '')?.replace('\r', '')
     }
 
     private static IHTMLElement formLabelInput(String qualifiedName, String i18n, boolean required = false) {
