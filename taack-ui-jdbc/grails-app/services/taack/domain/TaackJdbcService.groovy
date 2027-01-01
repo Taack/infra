@@ -73,29 +73,13 @@ final class TaackJdbcService {
             if (fieldInfo == null) return BigDecimal
             if (!colName.contains('.')) fieldInfo.fieldConstraint.field.type
             else {
-                def colDatum = colName.split('.')
-                if (fieldInfo.fieldConstraint.field.type.isAssignableFrom(GormEntity) && colDatum.size() > 1) {
-                    def f1 = fieldInfoMap[fieldInfo.fieldConstraint.field.type]?.find {
-                        it.fieldName == colDatum[1]
-                    }
-                    if (!f1) return String
-                    if (!fieldInfo.fieldConstraint.field.type.isAssignableFrom(GormEntity)) return f1.fieldConstraint.field.type
-                    else if (colDatum.size() > 2) {
-                        def f2 = fieldInfoMap[f1.fieldConstraint.field.type]?.find {
-                            it.fieldName == colDatum[2]
-                        }
-                        if (!f2) return String
-                        if (!f2.fieldConstraint.field.type.isAssignableFrom(GormEntity)) return f2.fieldConstraint.field.type
-                        else if (colDatum.size() > 3) {
-                            def f3 = fieldInfoMap[f2.fieldConstraint.field.type]?.find {
-                                it.fieldName == colDatum[3]
-                            }
-                            if (!f3) return String
-                            if (!f3.fieldConstraint.field.type.isAssignableFrom(GormEntity)) return f3.fieldConstraint.field.type
-                        }
-                    }
+                Class type = fieldInfo.fieldConstraint.field.type
+                for (String name in colName.split('\\.').drop(1)) {
+                    def f = fieldInfoMap[type]?.find { it.fieldName == name }
+                    if (!f) return String
+                    type = f.fieldConstraint.field.type
                 }
-                return String
+                return GormEntity.isAssignableFrom(type) ? String : type
             }
         }
     }
